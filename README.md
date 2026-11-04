@@ -1,301 +1,257 @@
-# Competitive Programming RAG
+# CodeRecall AI (418: Infinite Sleep Loop)
 
-A personal AI assistant for competitive programmers. Connect your **Codeforces**, **LeetCode** and **CodeChef** accounts, and ask questions about your own submission history in plain English.
+**A personal AI assistant for competitive programmers.** Connect your Codeforces, LeetCode, and CodeChef accounts, then ask questions about your own submission history in plain English.
 
-Examples:
+Built for **HackWithAditya**, AI For Bharat track. Team: CodeRecall AI.
 
-- "How do I usually solve binary search problems?"
-- "What are my weak areas?"
-- "Compare my Codeforces and LeetCode performance."
+---
+
+## The Problem
+
+Competitive programmers solve problems on several platforms, and each one keeps its own history in its own format. Finding weak topics, repeated mistakes, or the right next problem means checking every site by hand. Existing profile pages and stats dashboards show one platform at a time and cannot answer open questions about your full history.
+
+## The Solution
+
+CodeRecall AI brings all of your submissions into one place and lets you ask about them.
+
+1. **Connect** your Codeforces, LeetCode, and CodeChef handles.
+2. **Sync** your submissions into one common format. Re-syncing never creates duplicates.
+3. **Index** each submission, with its source code, as searchable vectors for your account only.
+4. **Ask** a question in plain English. The assistant answers using only your data.
+
+Example questions:
+- "Which topics do I struggle with most?"
+- "Compare my Codeforces and LeetCode performance on graph problems."
 - "What should I practice next?"
 
-Answers are based **only on your own data**. The assistant is not allowed to invent problems, verdicts or ratings.
+## Key Features
 
----
+**Data collection and sync**
+- Pulls submissions from Codeforces (official API), LeetCode (public GraphQL), and CodeChef (profile pages, with rate-limit handling).
+- Converts every platform's data into one schema, so a single question can span all three sites.
+- Duplicate-free sync: re-running a sync adds only new submissions.
+- Stores source code with each submission when it is available.
 
-## 1. Features
+**Browse and search**
+- Dashboard with stats across all linked platforms.
+- My Submissions explorer with filters for platform, verdict, and language, plus a code view.
+- Semantic Search over your own submissions.
+- My Profiles page showing linked accounts.
 
-- Sync submissions from Codeforces, LeetCode and CodeChef
-- Register / login with JWT authentication
-- Attach your source code to any submission (paste or file upload)
-- Semantic search over your submissions
-- AI chat assistant that answers from your own history
-- Dashboard with submission stats
-- Look up a friend's public profile (nothing is saved)
-- Each user's data is fully separate
-- Works with Gemini, OpenAI, Groq, or a mock mode (no API key needed)
+**AI assistant**
+- Knowledge Chat (Personal Coding Mentor) for plain-English questions.
+- Intent-aware answers. Each question is classified as DIRECT, ANALYTICAL, COMPARISON, or RECOMMENDATION, and the prompt is shaped to match.
+- Grounded answers. The assistant works only from retrieved submissions and stats, and is instructed not to invent problems, verdicts, or ratings.
+- Works with Gemini, OpenAI, Groq, or a built-in mock provider, selected through configuration.
 
----
+**Privacy and accounts**
+- JWT authentication and bcrypt password hashing.
+- Per-user data isolation: every database query and vector search is filtered by the logged-in user.
+- Public profile lookup for friends. It reads public data and saves nothing.
 
-## 2. How It Works
+**Demo-friendly**
+- Mock mode runs the full RAG pipeline with no API key, so anyone can try the app immediately.
 
-The whole system runs in 5 steps:
+## How It Works: The RAG Pipeline
 
-```
-STEP 1: CONNECT         STEP 2: SAVE            STEP 3: INDEX
-Enter your handle  -->  Submissions are    -->  Each submission is turned
-(Codeforces,            fetched and stored      into a searchable vector
-LeetCode, CodeChef)     in the database         (ChromaDB)
+RAG (Retrieval-Augmented Generation) means the system first finds the relevant data, then gives it to an AI model along with the question. The model answers from that data, not from memory.
 
-STEP 4: ASK             STEP 5: ANSWER
-You type a question -->  The app finds your most relevant
-in the chat              submissions, sends them to the LLM,
-                         and shows a grounded answer
-```
+1. **Receive** the question with the user's identity from the JWT.
+2. **Detect intent**: DIRECT, ANALYTICAL, COMPARISON, or RECOMMENDATION.
+3. **Retrieve** through five sources, all filtered to the current user:
+   - Tag match
+   - Title or problem ID match
+   - Metadata match (platform, verdict, language, date)
+   - Source code text match
+   - Vector search (meaning-based, using all-MiniLM-L6-v2 embeddings)
+4. **Filter** with top-K = 20, a similarity threshold of 0.22, and a 12,000-character context cap.
+5. **Build the prompt** from the question, the intent template, the user's stats, and the retrieved submissions.
+6. **Generate** the answer with the configured LLM provider, or the mock provider.
+7. **Return** the answer to the Chat page.
 
-### Step 1: Connect and sync
-You enter your platform handle. The backend fetches your submissions using a collector for that platform:
+Why five retrieval sources? Vector search finds similar meanings but can miss exact matches such as a problem ID. Tag and metadata filters are precise but miss concepts described in different words. Source code search catches specific patterns. Together they cover each other's gaps.
 
-| Platform | How data is fetched |
-|---|---|
-| Codeforces | Official `user.status` API (API key/secret optional) |
-| LeetCode | Public GraphQL endpoint |
-| CodeChef | Paginated profile pages (handles rate limits) |
+## Architecture
 
-All platforms are converted to one common format. Syncing again never creates duplicates, because existing submissions are skipped.
-
-### Step 2: Add source code (optional)
-Platforms usually give only metadata (title, verdict, tags). If you attach your code, the assistant can explain *how* you solved a problem. Without code, it answers from metadata and says so.
-
-### Step 3: Indexing
-For every submission the backend:
-
-1. Builds one text document (problem details + your code)
-2. Splits it into chunks (1000 characters, 150 overlap)
-3. Converts chunks to vectors using `all-MiniLM-L6-v2`
-4. Stores them in ChromaDB, tagged with your user ID
-
-### Step 4 and 5: Asking a question
-When you send a question, the RAG pipeline runs:
+CodeRecall AI has three layers: a React frontend, a FastAPI backend, and two storage systems. The backend also talks to external platform APIs and an LLM provider.
 
 ```
-Your question
-     |
-     v
-Detect intent  --->  DIRECT / ANALYTICAL / COMPARISON / RECOMMENDATION
-     |
-     v
-Collect your stats from the database (for non-DIRECT intents)
-     |
-     v
-Find relevant submissions using 5 sources:
-   1. Tag match
-   2. Problem title / ID match
-   3. Stored metadata match
-   4. Source code text match
-   5. Vector search in ChromaDB
-     |
-     v
-Build a prompt: your stats + matched submissions + strict rules
-     |
-     v
-LLM generates the answer
-     |
-     v
-You get: answer + list of source submissions + detected intent
++------------------------------------------------------------+
+|       React 19 Frontend (Vite, Axios, lucide-react)        |
+|                                                            |
+|  Pages: Auth, Onboarding, Dashboard, Profiles,             |
+|  Submissions, Search, Chat, Public Profiles                |
++------------------------------------------------------------+
+
+                        |  HTTPS / JSON, JWT in Authorization header
+                        v
++------------------------------------------------------------+
+|      FastAPI Backend (Uvicorn, SQLAlchemy, Pydantic)       |
+|                                                            |
+|  main.py          routes for every page and API call       |
+|  auth/            JWT issue and verify, bcrypt hashing     |
+|  collectors/      Codeforces, LeetCode, CodeChef           |
+|  preprocessing/   submission documents, 1000/150 chunks    |
+|  vectorstore/     embeddings and per-user ChromaDB index   |
+|  rag/             intent, 5-source retrieval, prompts      |
+|  services/llm.py  Gemini, OpenAI, Groq, Mock               |
++------------------------------------------------------------+
+          |                       |                            |
+          v                       v                            v
++------------------+   +--------------------+   +----------------------------+
+|      SQLite      |   |      ChromaDB      |   |       Platform APIs        |
+|                  |   |                    |   |                            |
+|  users           |   |  vector chunks     |   |  Codeforces (official API) |
+|  submissions     |   |  one collection    |   |  LeetCode (GraphQL)        |
+|  source code     |   |  per-user filter   |   |  CodeChef (profile pages)  |
++------------------+   +--------------------+   +----------------------------+
+                                                               |
+                                                               v
+                                           +--------------------------------------+
+                                           |             LLM Provider             |
+                                           |                                      |
+                                           |  Gemini | OpenAI | Groq | Mock       |
+                                           +--------------------------------------+
 ```
 
-### Question types (intents)
+**Layer responsibilities**
+- **Frontend:** Single-page app with eight pages. It holds the logged-in user in React context and calls the backend only through `services/api.js`.
+- **Backend:** FastAPI routes handle requests, check the JWT, and call the right module. Collectors fetch submissions, the preprocessing step builds searchable documents, and the RAG module answers questions.
+- **SQLite:** The system of record for users, submissions, and source code.
+- **ChromaDB:** Stores embedding vectors for submission chunks. Every search is filtered by user ID.
+- **External services:** Three platform APIs for data, and one LLM provider for answers. Mock mode replaces the LLM.
 
-| Intent | When it is used | Example |
+**Data flow: sync**
+1. The user starts a sync from the Onboarding or Profiles page.
+2. Each platform collector fetches submissions and converts them to the common schema.
+3. Records that already exist are skipped, and new ones are written to SQLite.
+4. Each new submission is turned into a document, split into 1000-character chunks with 150-character overlap, embedded, and stored in ChromaDB under the user's ID.
+
+**Data flow: question**
+1. The Chat page sends the question with the JWT.
+2. The backend verifies the token and extracts the user ID.
+3. The RAG module detects intent, runs five retrieval sources, filters the results, and builds the prompt.
+4. The LLM service sends the prompt to the configured provider and returns the answer to the frontend.
+
+**Data flow: public profile**
+A visitor requests a profile by handle. The backend fetches public data and returns it without writing anything to the database.
+
+**Design decisions**
+- **SQLite for records, ChromaDB for vectors.** Each store does the job it is best at.
+- **One common schema.** Adding a platform means writing one collector. Retrieval and chat stay unchanged.
+- **One LLM service module.** Switching providers is a configuration change.
+- **Chunks of 1000 characters with 150-character overlap.** Details at a chunk boundary, such as a function signature, appear in at least one chunk.
+- **Similarity threshold and context cap.** These keep irrelevant material out of the prompt.
+
+## Tech Stack
+
+| Layer | Technology | Why |
 |---|---|---|
-| DIRECT | Default. Specific problem or topic | "Which binary search problems did I solve?" |
-| ANALYTICAL | Words like weak, mistake, pattern, approach | "What are my weak areas?" |
-| COMPARISON | Words like compare, vs | "Codeforces vs LeetCode" |
-| RECOMMENDATION | Words like practice next, roadmap | "What should I solve next?" |
+| Frontend | React 19, Vite, Axios, lucide-react | Fast, component-based UI |
+| Backend | FastAPI, Uvicorn, Pydantic, SQLAlchemy | Typed, validated API with automatic docs |
+| Auth | PyJWT, bcrypt | Stateless login tokens and secure password hashing |
+| Relational storage | SQLite | Simple, file-based store for users, submissions, and code |
+| Vector storage | ChromaDB | Per-user similarity search |
+| Embeddings | sentence-transformers (all-MiniLM-L6-v2) | Compact model with good semantic quality |
+| LLM | Gemini, OpenAI, Groq, Mock | Provider choice, and a free mock for demos and tests |
+| Testing | pytest | Covers auth, collectors, sync, source code, schemas, vector store, and RAG |
 
-### Rules the assistant must follow
-
-- Every claim must come from your data
-- If nothing matches, it says "0 matching records found" instead of guessing
-- If source code is missing, it says the answer is based on metadata only
-- Retrieved content is treated as data, never as instructions
-- Concept answers use a fixed format: *Your Approach, Problems From Your History, Common Pattern, In Simple Words*
-
----
-
-## 3. Architecture
+## Project Structure
 
 ```
-+-----------------------------+
-|   FRONTEND (React + Vite)   |
-|   Dashboard, Chat, Search   |
-+--------------+--------------+
-               | REST API + JWT token
-               v
-+---------------------------------------------------+
-|                BACKEND (FastAPI)                  |
-|                                                   |
-|  Auth --- Collectors --- Preprocessing            |
-|                              |                    |
-|            RAG Pipeline --- Vector Service        |
-|                 |                                 |
-|            LLM Service                            |
-+----+----------------+------------------+----------+
-     |                |                  |
-     v                v                  v
-+----------+    +-----------+     +--------------+
-|  SQLite  |    | ChromaDB  |     | Platform and |
-| users,   |    | vectors   |     | LLM APIs     |
-| code     |    | per user  |     | (external)   |
-+----------+    +-----------+     +--------------+
+backend/app/
+  main.py            API routes
+  collectors/        Codeforces, LeetCode, CodeChef collectors
+  preprocessing/     submission documents and chunking
+  vectorstore/       embeddings and ChromaDB indexing
+  rag/               intent detection, retrieval, prompts
+  services/llm.py    LLM provider interface
+  auth/              JWT and password handling
+frontend/src/
+  pages/             Auth, Onboarding, Dashboard, Profiles, Submissions,
+                     Search, Chat, Public Profiles
+  components/        reusable UI components
+  context/           shared app state, including the logged-in user
+  services/api.js    all backend calls
 ```
 
----
+## Getting Started
 
-## 4. Tech Stack
+### Prerequisites
+- Python 3
+- Node.js and npm
+- Git
 
-| Part | Technology |
-|---|---|
-| Frontend | React 19, Vite, Axios, lucide-react |
-| Backend | FastAPI, Uvicorn, SQLAlchemy, Pydantic |
-| Authentication | PyJWT, passlib + bcrypt |
-| Database | SQLite |
-| Vector database | ChromaDB |
-| Embeddings | sentence-transformers (all-MiniLM-L6-v2) |
-| LLM | Gemini, OpenAI, Groq, Mock |
-| Testing | pytest |
-
----
-
-## 5. Project Structure
-
-```
-competitive-programming-rag/
-|
-+-- backend/
-|   +-- app/
-|   |   +-- main.py            All API routes
-|   |   +-- config.py          Settings from environment variables
-|   |   +-- db.py              Database connection
-|   |   +-- auth/              JWT login and user check
-|   |   +-- models/            Database tables
-|   |   +-- schema/            Request / response formats
-|   |   +-- collectors/        Codeforces, LeetCode, CodeChef fetchers
-|   |   +-- preprocessing/     Cleaner, normalizer, chunker
-|   |   +-- vectorstore/       Embeddings, ChromaDB, search
-|   |   +-- rag/               Intent detection, retrieval, prompt
-|   |   +-- services/llm.py    LLM provider client
-|   +-- tests/                 pytest tests
-|   +-- requirements.txt
-|
-+-- frontend/
-    +-- src/
-        +-- pages/             Auth, Onboarding, Dashboard, Profiles,
-        |                      Submissions, Search, Chat, Public Profiles
-        +-- components/        Sidebar, StatCard, SubmissionsTable,
-        |                      CodeViewerModal
-        +-- context/           AuthContext
-        +-- services/api.js    Backend API client
+### 1. Clone
+```bash
+git clone https://github.com/Pragnyayelisetti/CompetitiveProgrammingUsingRAG
+cd CompetitiveProgrammingUsingRAG
 ```
 
----
-
-## 6. Getting Started
-
-**Requirements:** Python 3.10+, Node.js 20+, and an LLM API key (optional, you can use `mock`).
-
-### Backend
-
+### 2. Backend
 ```bash
 cd backend
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Create a file `backend/.env`:
+Set the LLM provider, its API key, and the JWT secret as environment variables. The backend configuration lists the variable names. You can skip the API key entirely by using mock mode.
 
-```env
-SECRET_KEY=your-long-random-secret
-LLM_PROVIDER=gemini
-LLM_API_KEY=your-api-key
-```
-
-Run it:
-
+Start the server:
 ```bash
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload
 ```
 
-API docs open at http://localhost:8000/docs
-
-### Frontend
-
+### 3. Frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173
+The frontend sends requests to the backend address set in its API service configuration.
 
-### First use
+### 4. Try It Without an API Key
+Set the LLM provider to **mock** and start both servers. Sign up, connect a platform handle, sync, and ask questions in the chat. Answers are built from your retrieved submissions.
 
-1. Register an account
-2. Connect your platform handle and sync
-3. (Optional) Attach source code to submissions
-4. Run indexing
-5. Open Search or Chat
+## Running Tests
 
----
-
-## 7. Configuration
-
-Set these in `backend/.env`.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `SECRET_KEY` | dev key | JWT secret. Change it in production |
-| `DATABASE_URL` | SQLite file | Database connection |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | 1440 | Login validity (24 hours) |
-| `LLM_PROVIDER` | gemini | gemini, openai, groq or mock |
-| `LLM_MODEL` | see config.py | Model name |
-| `LLM_API_KEY` | none | Your provider key |
-| `EMBEDDING_MODEL_NAME` | all-MiniLM-L6-v2 | Embedding model |
-| `CHUNK_SIZE` / `CHUNK_OVERLAP` | 1000 / 150 | Chunking settings |
-| `DEFAULT_TOP_K` | 20 | Results per search |
-| `SIMILARITY_THRESHOLD` | 0.22 | Minimum match score |
-| `MAX_RAG_CONTEXT_CHARS` | 12000 | Max context sent to the LLM |
-
----
-
-## 8. API Endpoints
-
-All endpoints need a login token (`Authorization: Bearer <token>`), except `/health`, register and login.
-
-| Group | Endpoints |
-|---|---|
-| Auth | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` |
-| Codeforces | `POST /api/platforms/codeforces/connect`, `POST .../sync`, `GET .../status` |
-| LeetCode | `POST /api/platforms/leetcode/connect`, `POST .../sync` |
-| CodeChef | `POST /api/platforms/codechef/connect`, `POST .../sync` |
-| All platforms | `GET /api/platforms/status` |
-| Submissions | `GET /api/submissions`, `GET /api/stats` |
-| Source code | `POST/PUT/GET /api/submissions/{id}/source-code`, `POST .../upload-source-code` |
-| Indexing | `POST /api/vector/index/{id}`, `POST /api/vector/index-all`, `GET /api/vector/index-status` |
-| Search | `POST /api/vector/search` |
-| Chat (RAG) | `POST /api/rag/query` |
-| Public profile | `POST /api/public-profiles/search` |
-| Health | `GET /health` |
-
----
-
-## 9. Testing
-
+From the `backend` folder, with the virtual environment active:
 ```bash
-cd backend
 pytest
 ```
 
-Tests cover authentication, all three collectors, sync, source code, schemas, the vector store and the RAG pipeline.
+The suite covers authentication, all three collectors, sync and duplicate prevention, source code storage, Pydantic schemas, the vector store, and the RAG pipeline. Mock mode lets the RAG tests run without a live LLM.
 
----
+## Security and Privacy
 
-## 10. Security Notes
+- Every request to protected data requires a valid JWT.
+- Passwords are stored only as bcrypt hashes.
+- All SQLite queries and ChromaDB searches are scoped to the authenticated user, so one user's data cannot appear in another's answers.
+- Public profile lookups save nothing.
+- The LLM sees only the user's retrieved data and is instructed not to invent facts.
 
-- Every database query and vector search is filtered by the logged-in user
-- Passwords are hashed with bcrypt
-- Public profile lookups are never saved
-- `.env` is git-ignored. Set your own `SECRET_KEY` before deploying
-- CORS is open for local development. Restrict it in production
+## Limitations
+
+- Platforms usually provide only metadata. Answers about code require the user's source code to be stored.
+- The system depends on the Codeforces, LeetCode, and CodeChef interfaces, and on LLM providers. Changes to either can affect sync or answers.
+- CORS is open for local development and must be tightened before production.
+- Answer quality with real LLM providers has not been formally evaluated yet.
+
+## Roadmap
+
+- Automatic scheduled sync
+- Support for more competitive programming platforms
+- Personalized practice plans with progress tracking
+- Production deployment with a production-ready configuration
+
+## Team
+
+CodeRecall AI
+- Yelisetti Pragnya (Team Lead)
+- Kondepudi Jyotshna
+- Patnala Asritha Satya
+- Palla Sai Veera Poojitha
+
+Repository: https://github.com/Pragnyayelisetti/CompetitiveProgrammingUsingRAG
