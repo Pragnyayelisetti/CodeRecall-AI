@@ -15,8 +15,6 @@
 ![Languages](https://img.shields.io/badge/UI-EN%20%7C%20TE%20%7C%20HI-8A2BE2)
 ![License](https://img.shields.io/badge/cost-100%25%20free%20%26%20open--source-brightgreen)
 
-**[🌐 Live demo](__FILL_PUBLIC_URL__)** · **[🎥 3-min demo video](__FILL_VIDEO_URL__)** · **[📊 R2 evaluation report](docs/R2_EVALUATION_REPORT.md)** · **[🏷️ Tag `phase2-final`](../../releases/tag/phase2-final)**
-
 </div>
 
 ---
