@@ -328,10 +328,4 @@ CompetitiveProgrammingUsingRAG/
 | Palla Sai Veera Poojitha | Database | SQLite schema and SQLAlchemy models, ChromaDB vector store, data normalisation, account deletion |
 ---
 
-## License
-
-`FILL: add license, e.g. MIT`
-
----
-
 *Learn from your submissions. Understand your weaknesses. Practise smarter.*
